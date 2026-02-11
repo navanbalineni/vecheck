@@ -3,18 +3,17 @@ import requests
 import urllib3
 from typing import Optional
 from fastapi import FastAPI, UploadFile, File, Form
+from fastapi.responses import HTMLResponse
 from fastapi.middleware.cors import CORSMiddleware
-import uvicorn
-
-# New imports for Image Processing
 from PIL import Image
 from pyzbar.pyzbar import decode
 
+# Disable SSL warnings for registry requests
 urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
 
 app = FastAPI()
 
-# Allow your HTML file to communicate with this Python server
+# Enable CORS so the browser doesn't block requests
 app.add_middleware(
     CORSMiddleware, 
     allow_origins=["*"], 
@@ -22,16 +21,25 @@ app.add_middleware(
     allow_headers=["*"]
 )
 
+# --- NEW: SERVE THE FRONTEND ---
+@app.get("/", response_class=HTMLResponse)
+async def read_root():
+    """Serves the index.html file when you visit the base URL"""
+    try:
+        with open("index.html", "r") as f:
+            return f.read()
+    except FileNotFoundError:
+        return "index.html not found. Check your file structure."
+
 def perform_deep_audit(barcode: str):
+    """Logic to check multiple global registries"""
     clean_barcode = str(barcode).strip()
-    
     mirrors = [
         {"url": "https://world.openfoodfacts.org", "label": "FOOD REGISTRY (GLOBAL)"},
         {"url": "https://in.openfoodfacts.org", "label": "FOOD REGISTRY (INDIA)"},
         {"url": "https://world.openproductfacts.org", "label": "HOUSEHOLD REGISTRY"},
         {"url": "https://world.openbeautyfacts.org", "label": "BEAUTY & PERSONAL CARE"}
     ]
-    
     headers = {'User-Agent': 'AgriSmartAudit/1.0'}
 
     for mirror in mirrors:
@@ -44,7 +52,6 @@ def perform_deep_audit(barcode: str):
                     p = data.get("product", {})
                     nova = p.get('nova_group', 0)
                     additives = p.get('additives_tags', [])
-                    
                     return {
                         "found": True,
                         "category": mirror['label'],
@@ -60,24 +67,23 @@ def perform_deep_audit(barcode: str):
                             "chemical_list": [a.replace('en:', '').upper() for a in additives]
                         }
                     }
-        except Exception as e:
+        except Exception:
             continue
     return {"found": False}
 
-@app.post("/scan")
+# --- UPDATED API ROUTE ---
+@app.post("/api/scan") # Changed to /api/scan to match common frontend patterns
 async def scan(file: Optional[UploadFile] = File(None), manual_barcode: Optional[str] = Form(None)):
     results = []
     
-    # Priority 1: Manual Input
     if manual_barcode and manual_barcode.strip() != "":
         results.append({"details": perform_deep_audit(manual_barcode)})
     
-    # Priority 2: Optical Extraction (Image)
     elif file:
         try:
             contents = await file.read()
             img = Image.open(io.BytesIO(contents))
-            detected_barcodes = decode(img)
+            detected_barcodes = decode(img) # Uses pyzbar
             
             if detected_barcodes:
                 barcode_data = detected_barcodes[0].data.decode("utf-8")
@@ -91,9 +97,3 @@ async def scan(file: Optional[UploadFile] = File(None), manual_barcode: Optional
         return {"success": False, "message": "No input provided."}
 
     return {"success": True, "data": results}
-
-import os
-
-if __name__ == "__main__":
-    port = int(os.environ.get("PORT", 8000))
-    uvicorn.run(app, host="0.0.0.0", port=port)
