@@ -15,43 +15,48 @@ app = FastAPI()
 
 # Enable CORS so the browser doesn't block requests
 app.add_middleware(
-    CORSMiddleware, 
-    allow_origins=["*"], 
-    allow_methods=["*"], 
+    CORSMiddleware,
+    allow_origins=["*"],
+    allow_methods=["*"],
     allow_headers=["*"]
 )
 
-# --- NEW: SERVE THE FRONTEND ---
+# --- SERVE THE FRONTEND ---
 @app.get("/", response_class=HTMLResponse)
 async def read_root():
-    """Serves the index.html file when you visit the base URL"""
+    """Serves the app_ui.html file when visiting the base URL"""
     try:
-        with open("index.html", "r") as f:
+        with open("app_ui.html", "r", encoding="utf-8") as f:
             return f.read()
     except FileNotFoundError:
-        return "index.html not found. Check your file structure."
+        return "app_ui.html not found. Check your file structure."
 
 def perform_deep_audit(barcode: str):
     """Logic to check multiple global registries"""
     clean_barcode = str(barcode).strip()
+
     mirrors = [
         {"url": "https://world.openfoodfacts.org", "label": "FOOD REGISTRY (GLOBAL)"},
         {"url": "https://in.openfoodfacts.org", "label": "FOOD REGISTRY (INDIA)"},
         {"url": "https://world.openproductfacts.org", "label": "HOUSEHOLD REGISTRY"},
         {"url": "https://world.openbeautyfacts.org", "label": "BEAUTY & PERSONAL CARE"}
     ]
+
     headers = {'User-Agent': 'AgriSmartAudit/1.0'}
 
     for mirror in mirrors:
         target_url = f"{mirror['url']}/api/v0/product/{clean_barcode}.json"
         try:
             resp = requests.get(target_url, headers=headers, timeout=10, verify=False)
+
             if resp.status_code == 200:
                 data = resp.json()
+
                 if data.get("status") == 1:
                     p = data.get("product", {})
                     nova = p.get('nova_group', 0)
                     additives = p.get('additives_tags', [])
+
                     return {
                         "found": True,
                         "category": mirror['label'],
@@ -69,30 +74,35 @@ def perform_deep_audit(barcode: str):
                     }
         except Exception:
             continue
+
     return {"found": False}
 
-# --- UPDATED API ROUTE ---
-@app.post("/api/scan") # Changed to /api/scan to match common frontend patterns
-async def scan(file: Optional[UploadFile] = File(None), manual_barcode: Optional[str] = Form(None)):
+# --- API ROUTE ---
+@app.post("/api/scan")
+async def scan(
+    file: Optional[UploadFile] = File(None),
+    manual_barcode: Optional[str] = Form(None)
+):
     results = []
-    
-    if manual_barcode and manual_barcode.strip() != "":
+
+    if manual_barcode and manual_barcode.strip():
         results.append({"details": perform_deep_audit(manual_barcode)})
-    
+
     elif file:
         try:
             contents = await file.read()
             img = Image.open(io.BytesIO(contents))
-            detected_barcodes = decode(img) # Uses pyzbar
-            
+            detected_barcodes = decode(img)
+
             if detected_barcodes:
                 barcode_data = detected_barcodes[0].data.decode("utf-8")
                 results.append({"details": perform_deep_audit(barcode_data)})
             else:
                 return {"success": False, "message": "No barcode found in image."}
+
         except Exception as e:
             return {"success": False, "message": f"Optical error: {str(e)}"}
-    
+
     else:
         return {"success": False, "message": "No input provided."}
 
