@@ -26,10 +26,10 @@ app.add_middleware(
 async def read_root():
     """Serves the app_ui.html file when visiting the base URL"""
     try:
-        with open("app_ui.html", "r", encoding="utf-8") as f:
+        with open("index.html", "r", encoding="utf-8") as f:
             return f.read()
     except FileNotFoundError:
-        return "app_ui.html not found. Check your file structure."
+        return "index.html not found. Check your file structure."
 
 def perform_deep_audit(barcode: str):
     """Logic to check multiple global registries"""
